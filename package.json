@@ -1,0 +1,14 @@
+{
+  "name": "jimmy-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sticky notes board (Arabic RTL). The built site is index.html at the repo root.",
+  "scripts": {
+    "build": "esbuild standalone-entry.tsx --bundle --minify --format=iife --target=es2019 --loader:.ttf=dataurl --loader:.jpg=dataurl --loader:.png=dataurl --outfile=build/app.js && node assemble.js"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
