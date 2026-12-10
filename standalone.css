@@ -101,7 +101,7 @@ body { background: #f4f5f7; }
 .wall-progress i { display: block; height: 100%; border-radius: 2px; background: #2f7d4f; transition: width 0.35s ease; }
 
 .wall-actions { display: flex; align-items: center; gap: 10px; }
-.wall-tools { display: flex; gap: 6px; }
+.wall-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .wall-add {
     display: inline-flex;
@@ -964,6 +964,8 @@ body { background: #f4f5f7; }
     pointer-events: none;
 }
 .note-card[data-picked="true"] .note-select-dot { background: #4f46e5; color: #fff; box-shadow: 0 0 0 1.5px #4f46e5; }
+/* picking: the round select mark sits in the handle row, so the per-note action icons stay out of its way */
+.note-card[data-picking="true"] .note-btn { visibility: hidden; }
 
 .wall[data-mode="night"] .wall-select { background: #1a1f29; border-color: rgba(255, 255, 255, 0.14); }
 .wall[data-mode="night"] .wall-select-count { color: #f3f4f6; }
