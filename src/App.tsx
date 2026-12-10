@@ -582,6 +582,7 @@ export function App() {
     const [exporting, setExporting] = useState(false);
     const [size, setSize] = useState({ w: 0, h: 0 });
     const [needed, setNeeded] = useState(0);
+    const [headFloor, setHeadFloor] = useState(0);
     const canvas = useRef<HTMLDivElement | null>(null);
     const notesRef = useRef<Note[]>([]);
     const linksRef = useRef<Link[]>([]);
@@ -738,25 +739,64 @@ export function App() {
     const height = Math.max(BASE_HEIGHT(width), needed);
     const maxX = (width - columnWidth - edgeGap(width)) / width;
 
-    const noteBoxes = (list: Note[], boardWidth: number, columns: number, sizes: Record<string, number>) => {
+    const noteBoxes = (list: Note[], boardWidth: number, columns: number, sizes: Record<string, number>, floor: number, skipId?: string | null) => {
         const edge = edgeGap(boardWidth);
         const limit = (boardWidth - columns - edge) / boardWidth;
-        const map: Record<string, Box> = {};
         const narrow = boardWidth < 600;
-        const bottom = { left: 0, right: 0 };
-        list.forEach(note => {
-            const x = clamp(note.x, edge / boardWidth, limit) * boardWidth;
-            const h = sizes[note.id] ?? 132;
-            let y = Math.max(8, note.y);
-            if (narrow) {
-                const side = x + columns / 2 < boardWidth / 2 ? 'left' : 'right';
-                if (bottom[side] > 0) y = Math.max(y, bottom[side] + 14);
-                bottom[side] = y + h;
-            }
-            map[note.id] = { x, y, w: columns, h };
-        });
+        const minY = Math.max(8, floor);
+        const items = list.map(note => ({
+            id: note.id,
+            x: clamp(note.x, edge / boardWidth, limit) * boardWidth,
+            y: Math.max(minY, note.y),
+            h: sizes[note.id] ?? 132,
+            lifted: note.y < minY,
+        }));
+        // Two notes must never sit on top of each other: a note that would cover another is moved below it.
+        const shares = (one: { x: number }, other: { x: number }) => one.x < other.x + columns - 6 && one.x + columns > other.x + 6;
+        const hits = (one: { h: number }, y: number, other: { y: number; h: number }) => y + one.h > other.y + 6 && y < other.y + other.h - 6;
+        if (narrow) {
+            const placed: typeof items = [];
+            items.forEach(item => {
+                for (let guard = 0; guard <= placed.length; guard += 1) {
+                    let moved = false;
+                    placed.forEach(box => {
+                        if (!shares(item, box) || !hits(item, item.y, box)) return;
+                        item.y = box.y + box.h + 14;
+                        moved = true;
+                    });
+                    if (!moved) break;
+                }
+                placed.push(item);
+            });
+        } else {
+            items.forEach(item => {
+                if (item.id === skipId) return;
+                for (let guard = 0; guard <= items.length + 1; guard += 1) {
+                    let moved = false;
+                    items.forEach(other => {
+                        if (other === item || other.id === skipId) return;
+                        if (!shares(item, other) || !hits(item, item.y, other)) return;
+                        item.y = other.y + other.h + 14;
+                        moved = true;
+                    });
+                    if (!moved) break;
+                }
+            });
+        }
+        const map: Record<string, Box> = {};
+        items.forEach(item => { map[item.id] = { x: item.x, y: item.y, w: columns, h: item.h }; });
         return map;
     };
+
+    useEffect(() => {
+        const head = canvas.current?.querySelector<HTMLElement>('.wall-head');
+        if (!head || typeof ResizeObserver === 'undefined') return;
+        const report = () => setHeadFloor(head.offsetTop + head.offsetHeight + 12);
+        report();
+        const observer = new ResizeObserver(report);
+        observer.observe(head);
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         const element = canvas.current;
@@ -767,7 +807,7 @@ export function App() {
         });
         const next = bottom > 0 ? bottom + 24 : 0;
         setNeeded(current => (current === next ? current : next));
-    }, [notes, width]);
+    }, [notes, width, heights, headFloor]);
 
     const placeNote = () => {
         const gap = 8;
@@ -972,10 +1012,7 @@ export function App() {
         }
     };
 
-    const minTop = () => {
-        const head = canvas.current?.querySelector<HTMLElement>('.wall-head');
-        return head ? head.offsetTop + head.offsetHeight + 10 : 8;
-    };
+    const minTop = () => Math.max(8, headFloor);
 
     const inTrash = (event: React.PointerEvent<HTMLElement>) => {
         const box = canvas.current?.getBoundingClientRect();
@@ -1150,7 +1187,7 @@ export function App() {
     const moveSelection = (dx: number, dy: number) => {
         const list = notesRef.current;
         if (!list.length) return;
-        const map = noteBoxes(list, width, columnWidth, heights);
+        const map = noteBoxes(list, width, columnWidth, heights, headFloor);
         const current = selectedId && map[selectedId] ? selectedId : null;
         if (!current) { selectNote(list[0].id); return; }
         const from = map[current];
@@ -1176,7 +1213,7 @@ export function App() {
         if (!list.length) { setNotice('أضف نوتة واحدة على الأقل قبل التصدير.'); return; }
         const boardWidth = size.w || 320;
         const columns = noteWidth(boardWidth);
-        const map = noteBoxes(list, boardWidth, columns, heights);
+        const map = noteBoxes(list, boardWidth, columns, heights, headFloor);
         const head = canvas.current?.querySelector<HTMLElement>('.wall-head');
         const headBottom = head ? head.offsetTop + head.offsetHeight + 20 : 160;
         const lowest = list.reduce((max, note) => Math.max(max, (map[note.id]?.y ?? 0) + (map[note.id]?.h ?? 0)), 0);
@@ -1413,7 +1450,7 @@ export function App() {
     const today = new Date().toLocaleDateString(isEN() ? 'en-GB' : 'ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
     const progress = notes.length ? Math.round((doneCount / notes.length) * 100) : 0;
 
-    const boxes = noteBoxes(notes, width, columnWidth, heights);
+    const boxes = noteBoxes(notes, width, columnWidth, heights, headFloor, draggingId);
     const linkedIds = new Set<string>();
     links.forEach(link => { linkedIds.add(link.a); linkedIds.add(link.b); });
     const linkedPair = (id: string) => !!linkingFrom && links.some(link => samePair(link, { a: linkingFrom, b: id }));
@@ -1811,4 +1848,4 @@ export function App() {
             />)}
         </div>
     </div>;
-}
+    }
